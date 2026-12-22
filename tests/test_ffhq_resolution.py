@@ -18,8 +18,8 @@ def test_ffhq_resolution(tmp_path, tree, resolution, stages):
     data.mkdir()
     Image.new('RGB', (resolution, resolution)).save(data / 'sample.png')
     run = subprocess.run(
-        [sys.executable, 'train.py', '--dry-run', '--preset=FFHQ', '--gpus=1',
-         '--batch=2', '--data', str(data), '--outdir', str(tmp_path / 'runs')],
+        [sys.executable, 'train.py', '--dry-run', '--preset=FFHQ', '--gpus=8',
+         '--batch=256', '--data', str(data), '--outdir', str(tmp_path / 'runs')],
         cwd=tree, capture_output=True, text=True,
     )
 
@@ -36,6 +36,8 @@ def test_ffhq_resolution(tmp_path, tree, resolution, stages):
     assert options['D_kwargs']['WidthPerStage'] == g_widths[::-1]
     for key in ('G_kwargs', 'D_kwargs'):
         assert options[key]['BlocksPerStage'] == [['FFN', 'FFN']] * stages
+    expected_batch = 2 if tree == ROOT and resolution == 1024 else 32
+    assert options['g_batch_gpu'] == options['d_batch_gpu'] == expected_batch
 
     if resolution == 1024:
         run = subprocess.run(
@@ -62,7 +64,7 @@ else:
     from R3GAN2.kernels.contract import ffn_capability, resample_capability, headconv_capability
     from R3GAN2.kernels.install import training_requirements
 
-    blocks, resamplers, heads = training_requirements(G, D, 2, 2)
+    blocks, resamplers, heads = training_requirements(G, D, options['g_batch_gpu'], options['d_batch_gpu'])
     assert max(spec.res for spec in blocks.values()) == 1024
     for spec in blocks.values():
         ffn_capability(spec)

@@ -456,6 +456,8 @@ def main(**kwargs):
             WidthPerStage = [3 * x // 4 for x in [1024, 1024, 1024, 1024, 512, 256]]
         elif resolution == 1024 and num_channels == 3:
             WidthPerStage = [512, 512, 512, 512, 256, 256, 128, 64]
+            c.g_batch_gpu = opts.g_batch_gpu or 2
+            c.d_batch_gpu = opts.d_batch_gpu or 2
         else:
             raise click.ClickException('--preset=FFHQ supports 256x256 datasets and 1024x1024 RGB datasets.')
         BlocksPerStage = [['FFN'] * 2 for _ in WidthPerStage]

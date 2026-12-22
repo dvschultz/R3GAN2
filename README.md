@@ -148,8 +148,10 @@ For native **1024×1024 RGB output**, use `--preset=FFHQ` with a 1024×1024 data
 
 ```bash
 python train.py --outdir=runs --data=/path/to/ffhq1024.zip \
-    --preset=FFHQ --gpus=8 --batch=256 --g-batch-gpu=2 --d-batch-gpu=2 --mirror=1 --kimg=80000
+    --preset=FFHQ --gpus=8 --batch=256 --mirror=1 --kimg=80000
 ```
+
+The CUDA trainer defaults to microbatches of two for the 1024px preset. Use a total batch size divisible by twice the GPU count.
 
 To sample 1024×1024 PNGs, use a generator EMA checkpoint from that 1024px run:
 
