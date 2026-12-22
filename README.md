@@ -111,10 +111,10 @@ Use `--ema-std` to select a specific EMA when a checkpoint packs several. For Im
 
 To rebuild the paper's own datasets and check them against ours, use [`prepare_data.py`](prepare_data.py); [`DATA.md`](DATA.md) records where each came from. To prepare your own, use [`dataset_tool.py`](dataset_tool.py) (adapted from [EDM2](https://github.com/NVlabs/edm2) with FLUX.2 encoding and latent-statistics support) to prepare pixel and latent datasets:
 
-- **Pixel space (CIFAR-10, FFHQ-256):** Convert into a standard StyleGAN/EDM2 image folder or `.zip` archive (with `dataset.json` for class labels) and train with `--mirror=1`:
+- **Pixel space (CIFAR-10, FFHQ-256, FFHQ-1024):** Convert into a standard StyleGAN/EDM2 image folder or `.zip` archive (with `dataset.json` for class labels) and train with `--mirror=1`. For 1024px training, start with high-resolution RGB images:
   ```bash
-  python dataset_tool.py convert --source=/path/to/raw_images --dest=/path/to/dataset.zip \
-      --resolution=256x256 --transform=center-crop-dhariwal
+  python dataset_tool.py convert --source=/path/to/raw_images --dest=/path/to/ffhq1024.zip \
+      --resolution=1024x1024 --transform=center-crop-dhariwal
   ```
 - **Latent space (ImageNet-256):**
   1. Convert RGB images to 256×256 (`--transform=center-crop-dhariwal`), then encode them **and** their horizontal mirrors (`--mirror`) with the FLUX.2 autoencoder into 64-channel posterior `(mean, std)` tensors (`32×32×32` latent space). Use `--mirror=0` during latent training:
@@ -127,7 +127,7 @@ To rebuild the paper's own datasets and check them against ours, use [`prepare_d
 
 ## Training
 
-Exact paper hyperparameters are built into `--preset` (see Table E.1 in the paper):
+The paper configurations are built into `--preset` (see Table E.1 in the paper):
 
 ```bash
 # ImageNet 256×256 (FLUX.2 latents) — presets: ImageNet-S | ImageNet-M | ImageNet-L
@@ -143,6 +143,21 @@ python train.py --outdir=runs --data=/path/to/cifar10.zip \
 python train.py --outdir=runs --data=/path/to/ffhq256.zip \
     --preset=FFHQ --gpus=8 --batch=256 --cond=0 --mirror=1 --kimg=80000
 ```
+
+For native **1024×1024 RGB output**, use `--preset=FFHQ` with a 1024×1024 dataset. The preset reads the dataset size and selects an eight-stage network instead of the original six-stage FFHQ-256 network. The 1024px variant starts from the FFHQ training hyperparameters; these have not been tuned for 1024px.
+
+```bash
+python train.py --outdir=runs --data=/path/to/ffhq1024.zip \
+    --preset=FFHQ --gpus=8 --batch=256 --g-batch-gpu=2 --d-batch-gpu=2 --mirror=1 --kimg=80000
+```
+
+To sample 1024×1024 PNGs, use a generator EMA checkpoint from that 1024px run:
+
+```bash
+python generate.py --checkpoint=/path/to/ffhq1024-ema.pkl --seeds=0-15 --outdir=out
+```
+
+Output size comes from the checkpoint; the released 256px checkpoints still generate 256px images.
 
 - **Latent mirroring (`--mirror=0`):** ImageNet training uses `--mirror=0` because horizontal flips are applied directly to RGB images before VAE encoding (`dataset_tool.py encode --mirror`), rather than flipping latent tensors.
 - **Microbatching:** Use `--g-batch-gpu` and `--d-batch-gpu` to fit GPU memory via gradient accumulation.
