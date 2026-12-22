@@ -1664,9 +1664,27 @@ def _compute_magnitude(base_G, D, magnitude_bank, rank, num_gpus, device):
     num_blocks = int(magnitude_bank.details.num_blocks)
     block_size = int(magnitude_bank.details.block_size)
     global_batch_size = int(magnitude_bank.details.global_batch_size)
+    split_batches = _USE_KERNELS and getattr(G, 'img_resolution', None) == 1024
+    microbatch_size = 2 if split_batches else block_size
 
     local_sums = {}
     local_counts = {}
+
+    def collect(collector, model, inputs, labels, tag, seed):
+        with _deterministic_rng(int(seed), device):
+            for start in range(0, len(inputs), microbatch_size):
+                batch = inputs[start:start + microbatch_size]
+                conditions = labels[start:start + microbatch_size]
+                chunk_n = len(batch)
+                if split_batches and chunk_n == 1:
+                    batch = torch.cat([batch, batch])
+                    conditions = torch.cat([conditions, conditions])
+                for x in collector(model, batch, conditions):
+                    for mode in ['avg', 'max']:
+                        key = f'Magnitude{tag}/{mode}/{x.shape[2]}'
+                        local_sums[key] = local_sums.get(key, 0.0) + float(CollectMagnitude(x[:chunk_n], mode)) * chunk_n
+                        local_counts[key] = local_counts.get(key, 0) + chunk_n
+
     with torch.no_grad():
         for block_id in range(int(rank), num_blocks, int(num_gpus)):
             start = block_id * block_size
@@ -1675,19 +1693,8 @@ def _compute_magnitude(base_G, D, magnitude_bank, rank, num_gpus, device):
             labels = torch.from_numpy(_numpy_slice(magnitude_bank.labels, start, end)).to(device)
             z = torch.from_numpy(_numpy_slice(magnitude_bank.z, start, end)).to(device)
 
-            chunk_n = int(labels.shape[0])
-            with _deterministic_rng(int(magnitude_bank.generator_seeds[block_id]), device):
-                for x in CollectGeneratorFeatures(G_model, z, labels):
-                    for mode in ['avg', 'max']:
-                        key = f'MagnitudeG/{mode}/{x.shape[2]}'
-                        local_sums[key] = local_sums.get(key, 0.0) + float(CollectMagnitude(x, mode)) * chunk_n
-                        local_counts[key] = local_counts.get(key, 0) + chunk_n
-            with _deterministic_rng(int(magnitude_bank.discriminator_seeds[block_id]), device):
-                for x in CollectDiscriminatorFeatures(D_model, real_img, labels):
-                    for mode in ['avg', 'max']:
-                        key = f'MagnitudeD/{mode}/{x.shape[2]}'
-                        local_sums[key] = local_sums.get(key, 0.0) + float(CollectMagnitude(x, mode)) * chunk_n
-                        local_counts[key] = local_counts.get(key, 0) + chunk_n
+            collect(CollectGeneratorFeatures, G_model, z, labels, 'G', magnitude_bank.generator_seeds[block_id])
+            collect(CollectDiscriminatorFeatures, D_model, real_img, labels, 'D', magnitude_bank.discriminator_seeds[block_id])
 
     local_keys = sorted(local_sums)
     if num_gpus > 1:
