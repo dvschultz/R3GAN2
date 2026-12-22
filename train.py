@@ -357,7 +357,7 @@ def init_dataset_kwargs(data):
 @click.option('--data',         help='Training data', metavar='[ZIP|DIR]',                      type=str, required=True)
 @click.option('--gpus',         help='Number of GPUs to use', metavar='INT',                    type=click.IntRange(min=1), required=True)
 @click.option('--batch',        help='Total batch size', metavar='INT',                         type=click.IntRange(min=1), required=True)
-@click.option('--preset',       help='Preset configs', metavar='STR',                           type=str, required=True)
+@click.option('--preset',       help='Preset config (FFHQ supports 256x256 or 1024x1024 RGB datasets)', metavar='STR', type=str, required=True)
 
 # Optional features.
 @click.option('--cond',         help='Train conditional model', metavar='BOOL',                 type=bool, default=False, show_default=True)
@@ -451,8 +451,16 @@ def main(**kwargs):
         c.beta2_scheduler = { 'start_beta2': 0.9, 'final_beta2': 0.99, 'total_nimg': decay_nimg, 'rampup_Mimg': 1 }
 
     if opts.preset == 'FFHQ':
-        WidthPerStage = [3 * x // 4 for x in [1024, 1024, 1024, 1024, 512, 256]]
-        BlocksPerStage = [['FFN'] * 2] * 6
+        resolution = c.training_set_kwargs.resolution
+        if resolution == 256:
+            WidthPerStage = [3 * x // 4 for x in [1024, 1024, 1024, 1024, 512, 256]]
+        elif resolution == 1024 and num_channels == 3:
+            WidthPerStage = [512, 512, 512, 512, 256, 256, 128, 64]
+            c.g_batch_gpu = opts.g_batch_gpu or 2
+            c.d_batch_gpu = opts.d_batch_gpu or 2
+        else:
+            raise click.ClickException('--preset=FFHQ supports 256x256 datasets and 1024x1024 RGB datasets.')
+        BlocksPerStage = [['FFN'] * 2 for _ in WidthPerStage]
         NoiseDimension = 64
         aug_config = dict(xflip=1, rotate90=1, xint=1, scale=1, rotate=1, aniso=1, xfrac=1, brightness=0.5, contrast=0.5, lumaflip=0.5, hue=0.5, saturation=0.5, cutout=1)
         ema_stds = [0.010, 0.050, 0.100]
